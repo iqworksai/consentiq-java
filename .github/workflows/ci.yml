@@ -1,0 +1,85 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build (Java ${{ matrix.java }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        java: [17, 21]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Switch ref to the v0.1.0 tag once it is published.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: iqworksai/consentiq-sdk-tests
+          ref: 580ae2818dc65ccea783eba52d450df361274923
+          path: consentiq-sdk-tests
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+
+      - name: Build, test and conformance vectors
+        run: ./gradlew build javadoc --no-daemon
+
+      - name: The vector test fails on a wrong expected value
+        if: matrix.java == 17
+        run: |
+          jq '.identityToken.sign[0].expected |= (.[:-1] + (if endswith("0") then "1" else "0" end))' \
+            consentiq-sdk-tests/vectors/vectors.json > "$RUNNER_TEMP/broken-vectors.json"
+          if CONSENTIQ_SDK_VECTORS="$RUNNER_TEMP/broken-vectors.json" ./gradlew test --no-daemon --rerun \
+              --tests ai.iqworks.consentiq.ConformanceTest; then
+            echo "The vector test passed against a broken vector" >&2
+            exit 1
+          fi
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+
+      - name: Format check
+        run: |
+          if ! ./gradlew spotlessCheck --no-daemon; then
+            ./gradlew spotlessApply --no-daemon --quiet
+            git --no-pager diff
+            exit 1
+          fi
+
+  test:
+    needs: [build, lint]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every build and lint leg passed
+        run: |
+          if [ "${{ needs.build.result }}" != "success" ] || [ "${{ needs.lint.result }}" != "success" ]; then
+            echo "build: ${{ needs.build.result }}, lint: ${{ needs.lint.result }}"
+            exit 1
+          fi
