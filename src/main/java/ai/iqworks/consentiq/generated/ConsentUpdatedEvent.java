@@ -10,7 +10,7 @@ import java.util.Map;
  * The consent.updated webhook.
  * @param id The event id; the same on every retry and replay, so a receiver can drop duplicates.
  * @param origin Where the event was raised: "database" for an event raised when a record changes.
- * @param version The webhook contract version, 2026-09-10 today.
+ * @param version The webhook contract version, a date in YYYY-MM-DD form. A new version is announced when the contract changes.
  * @param additionalProperties Fields the spec does not name, kept as received.
  */
 public record ConsentUpdatedEvent(
