@@ -1,16 +1,12 @@
 package ai.iqworks.consentiq;
 
 import java.util.Locale;
-import java.util.regex.Pattern;
 
 /** ECMAScript's string rules, so every ConsentIQ SDK trims and lowercases exactly what the server's JavaScript does. */
 final class EcmaScript {
     /** WhiteSpace and LineTerminator as ECMAScript defines them: BOM and NBSP included, NEL (U+0085) not. */
     static final String WHITESPACE =
             "\\t\\n\\x0B\\f\\r \\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF";
-
-    // \A and \z, not ^ and $: Java's $ also matches before a final line terminator such as NEL.
-    private static final Pattern EDGES = Pattern.compile("\\A[" + WHITESPACE + "]+|[" + WHITESPACE + "]+\\z");
 
     /** Word_Break MidLetter, MidNumLet and Single_Quote, all in the BMP. */
     private static final String MID_LETTER_OR_QUOTE =
@@ -22,9 +18,38 @@ final class EcmaScript {
 
     private EcmaScript() {}
 
-    /** {@code String.prototype.trim()}. */
+    /** One character of {@link #WHITESPACE}. Every one of them is in the BMP, so a char is enough. */
+    static boolean isWhitespace(char c) {
+        return switch (c) {
+            case '\t',
+                    '\n',
+                    '\u000B',
+                    '\f',
+                    '\r',
+                    ' ',
+                    '\u00A0',
+                    '\u1680',
+                    '\u2028',
+                    '\u2029',
+                    '\u202F',
+                    '\u205F',
+                    '\u3000',
+                    '\uFEFF' -> true;
+            default -> c >= '\u2000' && c <= '\u200A';
+        };
+    }
+
+    /**
+     * {@code String.prototype.trim()}. It steps in from each end instead of removing {@code [space]+\z}, which takes
+     * quadratic time on a long run of spaces in the middle of a string (100,000 tabs took more than a second). The
+     * webhook signature header goes through this before it is verified.
+     */
     static String trim(String value) {
-        return EDGES.matcher(value).replaceAll("");
+        int start = 0;
+        int end = value.length();
+        while (start < end && isWhitespace(value.charAt(start))) start++;
+        while (end > start && isWhitespace(value.charAt(end - 1))) end--;
+        return value.substring(start, end);
     }
 
     /**
